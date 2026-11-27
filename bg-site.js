@@ -220,9 +220,35 @@
   m.querySelector('.am-prev').onclick = function () { go(-1); };
   m.querySelector('.am-next').onclick = function () { go(1); };
 
+  // ---- 앱에서 올린 작업물 (works.json) ----
+  // 앱이 1시간마다 갱신하는 목록. 열 때 한 번만 받아 두고(한 시간 단위로 캐시), 이름이 맞는 아티스트의 사진 중 랜덤 5장을 보여 줌.
+  // 못 받거나 맞는 이름이 없으면 예전처럼 창고에 올린 사진을 그대로 보여 줌.
+  var WORKS = 'https://blackghosttattoo.github.io/sales-app/works/', worksP = null, wshown = null;
+  function norm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
+  function works() {
+    if (!worksP) worksP = fetch(WORKS + 'works.json?h=' + Math.floor(Date.now() / 3600000))
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (j) { return (j && j.list) || []; })
+      .catch(function () { return []; });
+    return worksP;
+  }
+  function pick(arr, n) {
+    arr = arr.slice();
+    for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = arr[i]; arr[i] = arr[j]; arr[j] = t; }
+    return arr.slice(0, n);
+  }
+  function myWorks(list, d) {
+    var keys = [norm(d.ko), norm(d.en), norm(d.id)].filter(Boolean);
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      if (w && w.f && w.f.length && keys.indexOf(norm(w.nm)) >= 0) return w.f;
+    }
+    return null;
+  }
+
   function open(id) {
     var d = data[id]; if (!d) return false;
-    cur = id; back = document.activeElement;
+    cur = id; wshown = null; back = document.activeElement;
     m.querySelector('#am-name').textContent = d.en;
     m.querySelector('.am-genre').textContent = d.genre || '';
     m.querySelector('.am-bio').textContent = d.bio || '';
@@ -234,11 +260,16 @@
     if (!(history.state && history.state.am)) history.pushState({ am: id }, '');
     m.querySelector('.am-x').focus();
     list('artists/' + id + '/photos').then(function (ph) {
-      if (cur !== id) return;
+      if (cur !== id || wshown === id) return;
       ph.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
       var s = ph.map(function (p) { return p.data; }).filter(Boolean);
       if (s.length) pics(s, d.en);
     }).catch(function () {});
+    works().then(function (wl) {
+      if (cur !== id) return;
+      var f = myWorks(wl, d);
+      if (f) { wshown = id; pics(pick(f, 5).map(function (n) { return WORKS + encodeURIComponent(n); }), d.en); }
+    });
     return true;
   }
   function close(fromBack) {
