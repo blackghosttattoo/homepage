@@ -144,6 +144,21 @@
   if (!box) return;
   var IG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" stroke="none"></circle></svg>';
   var data = {}; // id → 아티스트 정보
+  // ---- 앱에서 올린 작업물 (works.json) ----
+  // 앱이 1시간마다 갱신하는 목록. 열 때 한 번만 받아 두고(한 시간 단위로 캐시) 카드·아티스트 창이 같이 씀.
+  var WORKS = 'https://blackghosttattoo.github.io/sales-app/works/', worksP = null;
+  function works() {
+    if (!worksP) worksP = fetch(WORKS + 'works.json?h=' + Math.floor(Date.now() / 3600000))
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (j) { return (j && j.list) || []; })
+      .catch(function () { return []; });
+    return worksP;
+  }
+  function pick(arr, n) {
+    arr = arr.slice();
+    for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = arr[i]; arr[i] = arr[j]; arr[j] = t; }
+    return arr.slice(0, n);
+  }
 
   // 처음 HTML에 들어 있는 카드에서 정보 읽기 (창고가 비었거나 안 열릴 때 그대로 씀)
   Array.prototype.forEach.call(box.querySelectorAll('.artist'), function (a) {
@@ -164,16 +179,24 @@
     return el;
   }
 
-  list('artists').then(function (rows) {
-    rows = rows.filter(function (r) { return !r.hidden && r.en; });
+  // 아티스트 정보의 원본은 앱. 앱이 1시간마다 내보내는 works.json(v2)을 받아 en이 있고 hidden이 아닌 사람만 보여 줌.
+  // 못 받거나 v2가 아니면 HTML에 적힌 원래 내용 그대로 (순서는 열 때마다 랜덤)
+  works().then(function (wl) {
+    var rows = [];
+    wl.forEach(function (w) {
+      if (!w || !w.en || w.hidden) return;
+      var id = w.hid || w.uid; if (!id) return;
+      rows.push({ id: String(id), en: String(w.en), ko: w.ko || '', genre: w.genre || '', ig: w.ig || '', bio: w.bio || '',
+        cover: w.p ? WORKS + encodeURIComponent(w.p) : (w.hid ? 'artists/' + w.hid + '.jpg' : ''), f: w.f || [] });
+    });
     if (!rows.length) return;
     data = {};
-    rows.forEach(function (r) { r.cover = r.cover || r.coverUrl || ''; data[r.id] = r; });
+    rows.forEach(function (r) { data[r.id] = r; });
     for (var i = rows.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = rows[i]; rows[i] = rows[j]; rows[j] = t; }
     var shown = box.querySelector('.rv.in') || !document.documentElement.classList.contains('js-rv');
     box.innerHTML = '';
     rows.forEach(function (r) { var el = card(r); if (document.documentElement.classList.contains('js-rv')) el.className += ' rv' + (shown ? ' in' : ''); box.appendChild(el); });
-  }).catch(function () {});
+  });
 
   // ---- 아티스트 창 ----
   var css = document.createElement('style');
@@ -220,35 +243,9 @@
   m.querySelector('.am-prev').onclick = function () { go(-1); };
   m.querySelector('.am-next').onclick = function () { go(1); };
 
-  // ---- 앱에서 올린 작업물 (works.json) ----
-  // 앱이 1시간마다 갱신하는 목록. 열 때 한 번만 받아 두고(한 시간 단위로 캐시), 이름이 맞는 아티스트의 사진 중 랜덤 5장을 보여 줌.
-  // 못 받거나 맞는 이름이 없으면 예전처럼 창고에 올린 사진을 그대로 보여 줌.
-  var WORKS = 'https://blackghosttattoo.github.io/sales-app/works/', worksP = null, wshown = null;
-  function norm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
-  function works() {
-    if (!worksP) worksP = fetch(WORKS + 'works.json?h=' + Math.floor(Date.now() / 3600000))
-      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (j) { return (j && j.list) || []; })
-      .catch(function () { return []; });
-    return worksP;
-  }
-  function pick(arr, n) {
-    arr = arr.slice();
-    for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = arr[i]; arr[i] = arr[j]; arr[j] = t; }
-    return arr.slice(0, n);
-  }
-  function myWorks(list, d) {
-    var keys = [norm(d.ko), norm(d.en), norm(d.id)].filter(Boolean);
-    for (var i = 0; i < list.length; i++) {
-      var w = list[i];
-      if (w && w.f && w.f.length && keys.indexOf(norm(w.nm)) >= 0) return w.f;
-    }
-    return null;
-  }
-
   function open(id) {
     var d = data[id]; if (!d) return false;
-    cur = id; wshown = null; back = document.activeElement;
+    cur = id; back = document.activeElement;
     m.querySelector('#am-name').textContent = d.en;
     m.querySelector('.am-genre').textContent = d.genre || '';
     m.querySelector('.am-bio').textContent = d.bio || '';
@@ -259,17 +256,9 @@
     // 폰 '뒤로 가기'를 누르면 페이지를 떠나지 않고 창만 닫히도록 기록을 하나 남겨 둠
     if (!(history.state && history.state.am)) history.pushState({ am: id }, '');
     m.querySelector('.am-x').focus();
-    list('artists/' + id + '/photos').then(function (ph) {
-      if (cur !== id || wshown === id) return;
-      ph.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
-      var s = ph.map(function (p) { return p.data; }).filter(Boolean);
-      if (s.length) pics(s, d.en);
-    }).catch(function () {});
-    works().then(function (wl) {
-      if (cur !== id) return;
-      var f = myWorks(wl, d);
-      if (f) { wshown = id; pics(pick(f, 5).map(function (n) { return WORKS + encodeURIComponent(n); }), d.en); }
-    });
+    // 작업 사진: 앱 목록의 f에서 랜덤 5장 (없으면 대표 사진만)
+    var f = (d.f || []).map(function (n) { return WORKS + encodeURIComponent(n); });
+    if (f.length) pics(pick(f, 5), d.en);
     return true;
   }
   function close(fromBack) {
